@@ -10,7 +10,7 @@ set -euo pipefail
 LAYOUT_FILE="${LAYOUT_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/cosmic-display-layout.env}"
 RANDR="${COSMIC_RANDR:-cosmic-randr}"
 ENSURE_AUDIO="${PIPEWIRE_ENSURE_BIN:-$HOME/.local/bin/pipewire-ensure-defaults}"
-NVIDIA_AUDIO_CARD="${NVIDIA_AUDIO_CARD:-alsa_card.pci-0000_08_00.1}"
+NVIDIA_AUDIO_CARD="${NVIDIA_AUDIO_CARD:-}"
 HDMI_PROFILE="${HDMI_PROFILE:-}"
 DRY_RUN=0
 
@@ -70,30 +70,31 @@ cmode="${L[CAPTURE_MODE]:-2560x1440}"
 chz="${L[CAPTURE_HZ]:-60}"
 act="${L[ACTION]:-mirror}"
 
-detect_hdmi_profile() {
-  local card="$1" model_re="$2"
-  pactl list cards 2> /dev/null | awk -v card="$card" -v re="$model_re" '
-    BEGIN { IGNORECASE = 1; in_card = 0; in_ports = 0; matched = 0 }
-    /^Card #[0-9]+/ { in_card = 0; in_ports = 0; matched = 0 }
+detect_hdmi_card_and_profile() {
+  local want_card="$1" model_re="$2"
+  pactl list cards 2> /dev/null | awk -v want_card="$want_card" -v re="$model_re" '
+    BEGIN { cur_card = ""; card_ok = 0; in_ports = 0; matched = 0; re_lc = tolower(re); want_lc = tolower(want_card) }
+    /^Card #[0-9]+/ { cur_card = ""; card_ok = 0; in_ports = 0; matched = 0; next }
     /^[[:space:]]*Name:[[:space:]]*/ {
       val = $0; sub(/^[[:space:]]*Name:[[:space:]]*/, "", val)
-      in_card = (tolower(val) == tolower(card))
+      cur_card = val
+      card_ok = (want_lc == "" || tolower(val) == want_lc)
       next
     }
-    !in_card { next }
+    !card_ok { next }
     /^[[:space:]]*Ports:/ { in_ports = 1; next }
     !in_ports { next }
     /^\t\t[^[:space:]]/ { matched = 0 }
     /device\.product\.name[[:space:]]*=/ {
-      if ($0 ~ re) matched = 1
+      if (tolower($0) ~ re_lc) matched = 1
     }
     matched && /Part of profile\(s\):/ {
       line = $0; sub(/.*Part of profile\(s\):[[:space:]]*/, "", line)
       n = split(line, arr, /,[[:space:]]*/)
       for (i = 1; i <= n; i++) {
-        if (arr[i] ~ /^output:hdmi-stereo/) { print arr[i]; exit 0 }
+        if (arr[i] ~ /^output:hdmi-stereo/) { print cur_card "\t" arr[i]; exit 0 }
       }
-      if (n >= 1 && arr[1] != "") { print arr[1]; exit 0 }
+      if (n >= 1 && arr[1] != "") { print cur_card "\t" arr[1]; exit 0 }
     }
   '
 }
@@ -109,13 +110,23 @@ if [[ -n "$cap" ]] && has_output "$cap"; then
   if ((DRY_RUN == 0)); then
     sleep 2
     if have pactl; then
+      card="${NVIDIA_AUDIO_CARD:-${L[NVIDIA_AUDIO_CARD]:-}}"
       prof="${HDMI_PROFILE:-${L[HDMI_PROFILE]:-}}"
-      if [[ -z "$prof" ]]; then
-        prof="$(detect_hdmi_profile "$NVIDIA_AUDIO_CARD" "${L[CAPTURE_MODEL]:-Elgato|4K Pro}" || true)"
+      if [[ -z "$prof" || -z "$card" ]]; then
+        detected="$(detect_hdmi_card_and_profile "$card" "${L[CAPTURE_MODEL]:-Elgato|4K Pro}" || true)"
+        if [[ -n "$detected" ]]; then
+          det_card="${detected%%$'\t'*}"
+          det_prof="${detected#*$'\t'}"
+          card="${card:-$det_card}"
+          prof="${prof:-$det_prof}"
+        fi
       fi
-      prof="${prof:-output:hdmi-stereo-extra2}"
-      log "setting audio profile on $NVIDIA_AUDIO_CARD: $prof"
-      pactl set-card-profile "$NVIDIA_AUDIO_CARD" "$prof" 2> /dev/null || true
+      if [[ -n "$card" && -n "$prof" ]]; then
+        log "setting audio profile on $card: $prof"
+        pactl set-card-profile "$card" "$prof" 2> /dev/null || true
+      else
+        log "WARNING: could not auto-detect HDMI audio card/profile for CAPTURE_MODEL=${L[CAPTURE_MODEL]:-Elgato|4K Pro}; set NVIDIA_AUDIO_CARD and HDMI_PROFILE explicitly if needed"
+      fi
     fi
     if [[ -x "$ENSURE_AUDIO" ]]; then
       "$ENSURE_AUDIO" || log "WARNING: $ENSURE_AUDIO returned non-zero"
