@@ -44,10 +44,33 @@ The wizard will:
 ## Requirements
 
 - NVIDIA proprietary driver (tested with 550.x+)
-- X11 (not Wayland)
-- `nvidia-settings`
+- X11 (for `nvidia-settings` MetaModes) or **COSMIC Wayland** (see [`cosmic-wayland/`](cosmic-wayland/) below)
+- `nvidia-settings` (X11) or `cosmic-randr` (COSMIC Wayland)
 - Bash 4.0+
 - `nvidia-vaapi-driver` (for browser hardware video decoding)
+
+## COSMIC Wayland (`cosmic-wayland/`)
+
+On Wayland desktops (such as Pop!_OS 26.04 with COSMIC), `nvidia-settings` MetaModes do not apply, and each monitor natively runs at its own independent refresh rate (including VRR on primary displays while mirroring to a 60 Hz capture card).
+
+The [`cosmic-wayland/`](cosmic-wayland/) folder provides the verified Wayland replacement:
+
+- `cosmic-apply-layout.sh` - Applies independent modes, refresh rates, positions, and rotations via `cosmic-randr`, mirrors `MAIN_OUT` to `CAPTURE_OUT` when connected, auto-detects the NVIDIA HDMI audio profile matching `CAPTURE_MODEL` via `pactl`, and refreshes PipeWire defaults.
+- `cosmic-display-monitor.sh` - Polls `cosmic-randr list`, debounces HDMI hotplug events when a streaming PC powers on or off, and re-applies the layout cleanly.
+- `cosmic-display-monitor.service` - Systemd user unit to run the hotplug monitor on login.
+- `layout.env.example` - Plain `KEY=VALUE` config template (copy to `~/.config/cosmic-display-layout.env`).
+
+Quick setup:
+
+```bash
+install -m 0755 cosmic-wayland/cosmic-apply-layout.sh ~/.local/bin/cosmic-apply-layout
+install -m 0755 cosmic-wayland/cosmic-display-monitor.sh ~/.local/bin/cosmic-display-monitor
+install -m 0644 cosmic-wayland/layout.env.example ~/.config/cosmic-display-layout.env
+install -Dm 0644 cosmic-wayland/cosmic-display-monitor.service ~/.config/systemd/user/cosmic-display-monitor.service
+# Edit ~/.config/cosmic-display-layout.env to match `cosmic-randr list`, then:
+systemctl --user daemon-reload
+systemctl --user enable --now cosmic-display-monitor.service
+```
 
 ### Install Prerequisites
 

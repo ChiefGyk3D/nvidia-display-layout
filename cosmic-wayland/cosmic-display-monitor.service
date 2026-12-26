@@ -1,0 +1,13 @@
+[Unit]
+Description=COSMIC Wayland Display Layout & Capture Hotplug Monitor
+After=graphical-session.target pipewire.service wireplumber.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/cosmic-display-monitor
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
