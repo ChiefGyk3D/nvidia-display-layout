@@ -44,10 +44,33 @@ The wizard will:
 ## Requirements
 
 - NVIDIA proprietary driver (tested with 550.x+)
-- X11 (not Wayland)
-- `nvidia-settings`
+- X11 (for `nvidia-settings` MetaModes) or **COSMIC Wayland** (see [`cosmic-wayland/`](cosmic-wayland/) below)
+- `nvidia-settings` (X11) or `cosmic-randr` (COSMIC Wayland)
 - Bash 4.0+
 - `nvidia-vaapi-driver` (for browser hardware video decoding)
+
+## COSMIC Wayland (`cosmic-wayland/`)
+
+On Wayland desktops (such as Pop!_OS 26.04 with COSMIC), `nvidia-settings` MetaModes do not apply, and each monitor natively runs at its own independent refresh rate (including VRR on primary displays while mirroring to a 60 Hz capture card).
+
+The [`cosmic-wayland/`](cosmic-wayland/) folder provides the verified Wayland replacement:
+
+- `cosmic-apply-layout.sh` - Applies independent modes, refresh rates, positions, and rotations via `cosmic-randr`, mirrors `MAIN_OUT` to `CAPTURE_OUT` when connected, auto-detects the NVIDIA HDMI audio profile matching `CAPTURE_MODEL` via `pactl`, and refreshes PipeWire defaults.
+- `cosmic-display-monitor.sh` - Polls `cosmic-randr list`, debounces HDMI hotplug events when a streaming PC powers on or off, and re-applies the layout cleanly.
+- `cosmic-display-monitor.service` - Systemd user unit to run the hotplug monitor on login.
+- `layout.env.example` - Plain `KEY=VALUE` config template (copy to `~/.config/cosmic-display-layout.env`).
+
+Quick setup:
+
+```bash
+install -m 0755 cosmic-wayland/cosmic-apply-layout.sh ~/.local/bin/cosmic-apply-layout
+install -m 0755 cosmic-wayland/cosmic-display-monitor.sh ~/.local/bin/cosmic-display-monitor
+install -m 0644 cosmic-wayland/layout.env.example ~/.config/cosmic-display-layout.env
+install -Dm 0644 cosmic-wayland/cosmic-display-monitor.service ~/.config/systemd/user/cosmic-display-monitor.service
+# Edit ~/.config/cosmic-display-layout.env to match `cosmic-randr list`, then:
+systemctl --user daemon-reload
+systemctl --user enable --now cosmic-display-monitor.service
+```
 
 ### Install Prerequisites
 
@@ -642,7 +665,7 @@ Re-run `install-browser-tweaks.sh` to refresh the driver copy, then verify with 
 
 ### Does this work on Wayland?
 
-Not yet. The current version is X11-only (MetaModes, `nvidia-settings`, `ForceFullCompositionPipeline`). Wayland support using COSMIC/`cosmic-randr` is planned for the Pop!_OS 26.04 upgrade — see [Roadmap](#roadmap). On Wayland, HDMI 2.1 FRL should work out of the box, eliminating the need for the custom EDID deep color workaround.
+Yes, for **COSMIC Wayland** (such as Pop!_OS 26.04) via the [`cosmic-wayland/`](cosmic-wayland/) scripts (`cosmic-randr` + PipeWire audio profile auto-detection). The interactive `setup-wizard.sh` and `nvidia-settings` MetaModes remain X11-only. On Wayland, mixed refresh rates and VRR work natively in the compositor without `ForceFullCompositionPipeline`.
 
 ### Does this work with AMD or Intel GPUs?
 
@@ -664,7 +687,7 @@ NVIDIA MetaModes offer features xrandr can't: ForceFullCompositionPipeline, Allo
 
 | Limitation | Details |
 |-----------|--------|
-| **X11 only (Wayland planned)** | NVIDIA MetaModes and `nvidia-settings` are X11-specific. Wayland support via COSMIC is on the [Roadmap](#roadmap). |
+| **X11 wizard + COSMIC Wayland scripts** | `setup-wizard.sh` and NVIDIA MetaModes are X11-only. For COSMIC Wayland (Pop!_OS 26.04+), use [`cosmic-wayland/`](cosmic-wayland/). Other Wayland compositors are not yet supported. |
 | **NVIDIA proprietary driver only** | Nouveau doesn't support MetaModes, FFCP, or NVDEC. |
 | **No per-window refresh rate** | X11 + NVIDIA applies one composition rate globally. FFCP mitigates this. |
 | **Capture card resolution limits** | Some capture cards don't support all resolutions — the wizard auto-detects and applies ViewPort scaling when needed. |
@@ -676,21 +699,18 @@ NVIDIA MetaModes offer features xrandr can't: ForceFullCompositionPipeline, Allo
 
 ### Wayland / COSMIC Support (Pop!_OS 26.04)
 
-The project will add a **Wayland backend** alongside the existing X11 backend when upgrading to Pop!_OS 26.04 (COSMIC desktop). Both will live in the same repository:
+Initial **COSMIC Wayland** support is now included in [`cosmic-wayland/`](cosmic-wayland/) alongside the existing X11 backend:
 
-| Feature | X11 (current) | Wayland (planned) |
+| Feature | X11 (`setup-wizard.sh`) | COSMIC Wayland (`cosmic-wayland/`) |
 |---|---|---|
-| Display layout | `nvidia-settings` MetaModes | `cosmic-randr` / COSMIC settings API |
+| Display layout | `nvidia-settings` MetaModes | `cosmic-randr` (`cosmic-apply-layout.sh`) |
 | Mixed refresh rate fix | `ForceFullCompositionPipeline` | Native compositor support |
-| G-Sync / VRR | `AllowGSYNCCompatible` in MetaMode | DRM/KMS properties |
-| Custom EDID | `CustomEDID` in xorg.conf | `drm.edid_firmware=` kernel param (or not needed — FRL fixes bandwidth) |
-| Hotplug detection | Polling via `nvidia-settings` | Native DRM hotplug events |
-| HDMI deep color | 8bpc EDID workaround (TMDS limit) | Not needed — HDMI 2.1 FRL supports 10bpc at 120Hz+ natively |
-| PipeWire audio | Declarative combined sink + `pipewire-ensure-defaults` | Same (no changes needed) |
+| G-Sync / VRR | `AllowGSYNCCompatible` in MetaMode | Native compositor / DRM-KMS |
+| Custom EDID | `CustomEDID` in xorg.conf | `drm.edid_firmware=` kernel param (when needed for 8bpc capture cards) |
+| Hotplug detection | Polling via `nvidia-settings` | Debounced polling via `cosmic-display-monitor.sh` |
+| PipeWire audio | Declarative combined sink + `pipewire-ensure-defaults` | Auto-detected HDMI profile + `pipewire-ensure-defaults` |
 
-**What carries over unchanged:** PipeWire combined audio sink, capture card auto-detection logic, setup wizard UX flow, systemd service architecture.
-
-**What gets rewritten:** Display layout scripts, configuration backend, refresh rate detection, display property queries.
+**Future improvements:** Interactive wizard support for COSMIC Wayland and additional Wayland compositors.
 
 ## Contributing
 
